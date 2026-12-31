@@ -1,0 +1,160 @@
+# spring-testcontainers
+
+## What the Service Does
+
+This service is a library loan management system built with Java 21 and Spring Boot 4.2.1, utilizing PostgreSQL 18 as the database. It manages books and loans with endpoints for creating and retrieving books, and for managing book loans. The service enforces a business rule that a book can have at most one open loan, ensuring that each book is only lent out once at a time.
+
+### Endpoints
+
+- `POST /books`: create a book (201; 409 for a duplicate ISBN).
+- `GET /books?query=`: case-insensitive search on title and author (PostgreSQL `ILIKE`).
+- `GET /books/{id}`: one book (404 if it does not exist).
+- `POST /books/{id}/loans`: lend the book to `memberEmail` (201; 404 if the book does not exist; 409 if it is already lent).
+- `POST /loans/{id}/return`: return a loan (200; 404 if the loan does not exist; 409 if it was already returned).
+
+Errors use RFC 9457 `ProblemDetail`. A validation error (400) names the field.
+
+## Why a real database
+
+A real database is essential for testing features that an in-memory database like H2 or an embedded database would not cover. Here are three reasons why:
+
+- **PostgreSQL ILIKE search**: This feature is specific to PostgreSQL and would not be tested in an in-memory database.
+- **Partial unique index**: Enforcing a one-open loan per book requires a feature that is not available in in-memory databases.
+- **Concurrent inserts racing for the same book**: Testing concurrent operations is crucial for ensuring the system's reliability and performance, which is not possible in an in-memory environment.
+
+## How Testcontainers is wired
+
+- `src/test/java/io/github/albatros46/loans/PostgresTestConfiguration.java` is a `@TestConfiguration` with one `@Bean` annotated `@ServiceConnection`, so Spring Boot points the datasource at the container.
+- One shared PostgreSQL container is started once per test JVM (a static field), and every integration test imports the configuration.
+- The image is pinned by tag and digest: `postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5`, declared with `asCompatibleSubstituteFor("postgres")`.
+- Ryuk (the Testcontainers resource reaper) stays enabled.
+- If Docker is not running, the tests fail with the message "Docker is not available. Start Docker Desktop and run the tests again." They do not skip.
+
+## How to run
+
+To run the project, you need Java 21 and a running Docker engine. Follow these steps:
+
+```bash
+./mvnw verify  # Run all tests and the build
+./mvnw test -Dtest=MigrationTest  # Run one test class
+```
+
+- The first run pulls the pinned PostgreSQL image.
+- Apache Maven 3.9.16, started through the Maven Wrapper (wrapper 3.4.0, only-script distribution).
+- Build artifact: `target/spring-testcontainers-1.0.0.jar`.
+- CI: the GitHub Actions workflow `.github/workflows/tests.yml` runs on push to `main`, on pull requests, on manual dispatch (the `break_db` input runs the migration check that must fail) and weekly.
+
+CI: see the first run after v1.0.0
+
+## Test layers
+
+| Layer | Class | Tests |
+| --- | --- | --- |
+| Migration | MigrationTest | 4 (Flyway applies V1 and V2; both tables exist; the partial unique index exists in pg_indexes; a column check) |
+| Repository | BookRepositoryTest | 3 (save and find; ILIKE search finds "Clean Code" for "clean"; search matches the author case-insensitively) |
+| Repository | LoanRepositoryTest | 3 (a second open loan is rejected with DataIntegrityViolationException; a returned loan allows a new loan; open loan detection) |
+| API | BooksApiTest | 7 (create, lend, return happy path; 400 names the field; 404; 409 for a second open loan; 409 for a duplicate ISBN; search is case-insensitive; 409 for returning twice) |
+| Concurrency | LendingConcurrencyTest | 1 (10 threads lend the same book at the same time: exactly one 201 and nine 409, and exactly one open loan row) |
+
+Total: 18 tests.
+
+## Measured numbers
+
+The following are measured execution times for the full suite of 18 tests:
+
+- Cold start (the pinned image was removed from the local Docker cache first, so the run includes the image pull): 86 seconds wall clock
+- Warm start (image cached): 50 seconds wall clock
+
+Additional measurements for the `LendingConcurrencyTest`:
+
+- Three consecutive runs: 37 seconds wall clock each
+- Includes Maven start-up and Spring context start
+- Measured on a Windows machine with Docker Desktop
+
+## Control runs
+
+To check that the tests can fail, these controls were run:
+
+- Docker stopped: MigrationTest fails 4 of 4 with the message "Docker is not available. Start Docker Desktop and run the tests again." (BUILD FAILURE).
+- Partial unique index removed from V2__create_loan.sql: LoanRepositoryTest.secondOpenLoanOfSameBookIsRejected fails. The file was restored afterwards.
+- The 409 mapping removed from ApiExceptionHandler: 3 of 7 BooksApiTest tests fail (secondOpenLoanIsConflict, duplicateIsbnIsConflict, returningTwiceIsConflict). The file was restored afterwards.
+- Run with -Dtc.break=true (the break_db CI input): MigrationTest fails 1 of 4 (the returned_at column check, which expects a column named returned_on).
+
+- Needs Docker
+- First run pulls the image
+- Slower than mocks or an in-memory database
+- Tests what mocks cannot (database rules, SQL dialect, concurrent inserts)
+
+## Project layout
+
+The repository (generated from `git ls-files`):
+
+```
+.
+├── .github/
+│   ├── workflows/
+│   │   └── tests.yml
+│   └── dependabot.yml
+├── .mvn/
+│   ├── wrapper/
+│   │   └── maven-wrapper.properties
+│   └── maven.config
+├── scripts/
+│   └── summarize_tests.py
+├── src/
+│   ├── main/
+│   │   ├── java/
+│   │   │   └── io/
+│   │   │       └── github/
+│   │   │           └── albatros46/
+│   │   │               └── loans/
+│   │   │                   ├── domain/
+│   │   │                   │   ├── Book.java
+│   │   │                   │   └── Loan.java
+│   │   │                   ├── error/
+│   │   │                   │   ├── BookAlreadyLentException.java
+│   │   │                   │   ├── BookNotFoundException.java
+│   │   │                   │   ├── DuplicateIsbnException.java
+│   │   │                   │   ├── LoanAlreadyReturnedException.java
+│   │   │                   │   └── LoanNotFoundException.java
+│   │   │                   ├── repository/
+│   │   │                   │   ├── BookRepository.java
+│   │   │                   │   └── LoanRepository.java
+│   │   │                   ├── service/
+│   │   │                   │   ├── BookService.java
+│   │   │                   │   └── LoanService.java
+│   │   │                   ├── web/
+│   │   │                   │   ├── ApiExceptionHandler.java
+│   │   │                   │   ├── BookController.java
+│   │   │                   │   ├── BookResponse.java
+│   │   │                   │   ├── CreateBookRequest.java
+│   │   │                   │   ├── LendBookRequest.java
+│   │   │                   │   ├── LoanController.java
+│   │   │                   │   └── LoanResponse.java
+│   │   │                   └── SpringTestcontainersApplication.java
+│   │   └── resources/
+│   │       ├── db/
+│   │       │   └── migration/
+│   │       │       ├── V1__create_book.sql
+│   │       │       └── V2__create_loan.sql
+│   │       └── application.yml
+│   └── test/
+│       └── java/
+│           └── io/
+│               └── github/
+│                   └── albatros46/
+│                       └── loans/
+│                           ├── BookRepositoryTest.java
+│                           ├── BooksApiTest.java
+│                           ├── LendingConcurrencyTest.java
+│                           ├── LoanRepositoryTest.java
+│                           ├── MigrationTest.java
+│                           └── PostgresTestConfiguration.java
+├── .gitignore
+├── mvnw
+├── mvnw.cmd
+└── pom.xml
+```
+
+## Next
+Week 37 adds contract tests with Pact against this service.
