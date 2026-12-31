@@ -33,7 +33,7 @@ class LoanRepositoryTest {
 
     @Test
     void secondOpenLoanOfSameBookIsRejected() {
-        Book book = books.saveAndFlush(new Book("978-0132350884", "Clean Code", "Robert C. Martin"));
+        Book book = books.saveAndFlush(new Book("978-0132350884", "Clean Code", "Alex Tester"));
         loans.saveAndFlush(new Loan(book, "reader1@example.com"));
         assertThatThrownBy(() -> loans.saveAndFlush(new Loan(book, "reader2@example.com")))
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -41,7 +41,7 @@ class LoanRepositoryTest {
 
     @Test
     void returnedLoanAllowsNewLoan() {
-        Book book = books.saveAndFlush(new Book("978-0135957059", "The Pragmatic Programmer", "Andrew Hunt"));
+        Book book = books.saveAndFlush(new Book("978-0135957059", "The Pragmatic Programmer", "Sam Writer"));
         Loan first = loans.saveAndFlush(new Loan(book, "reader1@example.com"));
         first.giveBack();
         loans.saveAndFlush(first);
@@ -52,7 +52,7 @@ class LoanRepositoryTest {
 
     @Test
     void openLoanIsDetected() {
-        Book book = books.saveAndFlush(new Book("978-0201633610", "Design Patterns", "Erich Gamma"));
+        Book book = books.saveAndFlush(new Book("978-0201633610", "Design Patterns", "Jordan Example"));
         assertThat(loans.existsByBook_IdAndReturnedAtIsNull(book.getId())).isFalse();
         loans.saveAndFlush(new Loan(book, "reader1@example.com"));
         assertThat(loans.existsByBook_IdAndReturnedAtIsNull(book.getId())).isTrue();

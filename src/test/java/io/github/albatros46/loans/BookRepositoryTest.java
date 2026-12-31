@@ -31,23 +31,23 @@ public class BookRepositoryTest {
 
     @Test
     void savedBookCanBeFound() {
-        Book saved = books.saveAndFlush(new Book("978-0132350884", "Clean Code", "Robert C. Martin"));
+        Book saved = books.saveAndFlush(new Book("978-0132350884", "Clean Code", "Alex Tester"));
         assertThat(books.findById(saved.getId())).get().extracting(Book::getIsbn, Book::getTitle).containsExactly("978-0132350884", "Clean Code");
     }
 
     @Test
     void searchMatchesTitleCaseInsensitively() {
-        books.saveAndFlush(new Book("978-0132350884", "Clean Code", "Robert C. Martin"));
-        books.saveAndFlush(new Book("978-0135957059", "The Pragmatic Programmer", "Andrew Hunt"));
+        books.saveAndFlush(new Book("978-0132350884", "Clean Code", "Alex Tester"));
+        books.saveAndFlush(new Book("978-0135957059", "The Pragmatic Programmer", "Sam Writer"));
         List<Book> found = books.search("clean");
         assertThat(found).extracting(Book::getTitle).containsExactly("Clean Code");
     }
 
     @Test
     void searchMatchesAuthor() {
-        books.saveAndFlush(new Book("978-0132350884", "Clean Code", "Robert C. Martin"));
-        books.saveAndFlush(new Book("978-0135957059", "The Pragmatic Programmer", "Andrew Hunt"));
-        List<Book> found = books.search("HUNT");
+        books.saveAndFlush(new Book("978-0132350884", "Clean Code", "Alex Tester"));
+        books.saveAndFlush(new Book("978-0135957059", "The Pragmatic Programmer", "Sam Writer"));
+        List<Book> found = books.search("WRITER");
         assertThat(found).extracting(Book::getTitle).containsExactly("The Pragmatic Programmer");
     }
 }

@@ -36,7 +36,7 @@ class BooksApiTest {
 
     @Test
     void createLendAndReturnHappyPath() {
-        var bookId = given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0132350884\",\"title\":\"Clean Code\",\"author\":\"Robert C. Martin\"}").when().post("/books").then().statusCode(201).body("title", equalTo("Clean Code")).body("isbn", equalTo("978-0132350884")).extract().path("id");
+        var bookId = given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0132350884\",\"title\":\"Clean Code\",\"author\":\"Alex Tester\"}").when().post("/books").then().statusCode(201).body("title", equalTo("Clean Code")).body("isbn", equalTo("978-0132350884")).extract().path("id");
 
         var loanId = given().port(port).contentType(ContentType.JSON).body("{\"memberEmail\":\"reader1@example.com\"}").when().post("/books/" + bookId + "/loans").then().statusCode(201).body("memberEmail", equalTo("reader1@example.com")).body("returnedAt", nullValue()).extract().path("id");
 
@@ -64,21 +64,21 @@ class BooksApiTest {
 
     @Test
     void duplicateIsbnIsConflict() {
-        given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0201633610\",\"title\":\"Design Patterns\",\"author\":\"Erich Gamma\"}").when().post("/books").then().statusCode(201);
+        given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0201633610\",\"title\":\"Design Patterns\",\"author\":\"Jordan Example\"}").when().post("/books").then().statusCode(201);
 
-        given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0201633610\",\"title\":\"Design Patterns\",\"author\":\"Erich Gamma\"}").when().post("/books").then().statusCode(409).body("detail", containsString("already exists"));
+        given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0201633610\",\"title\":\"Design Patterns\",\"author\":\"Jordan Example\"}").when().post("/books").then().statusCode(409).body("detail", containsString("already exists"));
     }
 
     @Test
     void searchIsCaseInsensitive() {
-        given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0132350884\",\"title\":\"Clean Code\",\"author\":\"Robert C. Martin\"}").when().post("/books").then().statusCode(201);
+        given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0132350884\",\"title\":\"Clean Code\",\"author\":\"Alex Tester\"}").when().post("/books").then().statusCode(201);
 
         given().port(port).queryParam("query", "CLEAN").when().get("/books").then().statusCode(200).body("size()", equalTo(1)).body("[0].title", equalTo("Clean Code"));
     }
 
     @Test
     void returningTwiceIsConflict() {
-        var bookId = given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0132350884\",\"title\":\"Clean Code\",\"author\":\"Robert C. Martin\"}").when().post("/books").then().statusCode(201).extract().path("id");
+        var bookId = given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0132350884\",\"title\":\"Clean Code\",\"author\":\"Alex Tester\"}").when().post("/books").then().statusCode(201).extract().path("id");
 
         var loanId = given().port(port).contentType(ContentType.JSON).body("{\"memberEmail\":\"reader1@example.com\"}").when().post("/books/" + bookId + "/loans").then().statusCode(201).extract().path("id");
 

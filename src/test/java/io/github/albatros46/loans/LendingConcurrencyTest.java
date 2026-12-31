@@ -41,7 +41,7 @@ public class LendingConcurrencyTest {
 
     @Test
     void tenThreadsLendingTheSameBookGetExactlyOneSuccess() throws Exception {
-        int bookId = given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0132350884\",\"title\":\"Clean Code\",\"author\":\"Robert C. Martin\"}")
+        int bookId = given().port(port).contentType(ContentType.JSON).body("{\"isbn\":\"978-0132350884\",\"title\":\"Clean Code\",\"author\":\"Alex Tester\"}")
                 .when().post("/books").then().statusCode(201).extract().path("id");
 
         ExecutorService pool = Executors.newFixedThreadPool(10);
