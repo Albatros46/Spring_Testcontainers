@@ -44,7 +44,7 @@ To run the project, you need Java 21 and a running Docker engine. Follow these s
 - Build artifact: `target/spring-testcontainers-1.0.0.jar`.
 - CI: the GitHub Actions workflow `.github/workflows/tests.yml` runs on push to `main`, on pull requests, on manual dispatch (the `break_db` input runs the migration check that must fail) and weekly.
 
-CI: see the first run after v1.0.0
+CI, first runs after v1.0.0: push run green, 18 of 18 tests in a 55 s job. Manual `break_db=true`: red with exactly one failure, `MigrationTest.returnedColumnExists`.
 
 ## Test layers
 
