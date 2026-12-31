@@ -1,0 +1,8 @@
+CREATE TABLE book (
+    id BIGSERIAL PRIMARY KEY,
+    isbn VARCHAR(20) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    author VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+    CONSTRAINT uk_book_isbn UNIQUE (isbn)
+);

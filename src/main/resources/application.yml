@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: spring-testcontainers
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/loans}
+    username: ${DB_USER:loans}
+    password: ${DB_PASSWORD:loans}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
