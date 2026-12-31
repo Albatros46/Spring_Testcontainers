@@ -27,8 +27,8 @@ class LoanRepositoryTest {
 
     @BeforeEach
     void cleanUp() {
-        loans.deleteAll();
-        books.deleteAll();
+        loans.deleteAllInBatch();
+        books.deleteAllInBatch();
     }
 
     @Test
