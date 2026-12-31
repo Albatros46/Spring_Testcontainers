@@ -22,3 +22,8 @@ Thumbs.db
 
 # Log files
 *.log
+
+# Eclipse
+.project
+.classpath
+.settings/
