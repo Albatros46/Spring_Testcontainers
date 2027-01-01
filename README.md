@@ -102,7 +102,34 @@ Both tests use the same provider states, which set up the database with `TRUNCAT
 
 Known limits: the timestamp matcher on `lentAt` falls back because the service returns nanoseconds; the broker logs a parse warning, but all five interactions verify.
 
+CI: see the first run after v1.2.0.
+
 CI, first runs after v1.1.0: push run green - `verify` 60 s (19 tests, the broker test skipped by design), `contract` 74 s, `can-i-deploy` yes for both pacticipants. Manual `pact_break=true`: `verify` green, `contract` red with "Actual map is missing the following keys: shelfMark" and `can-i-deploy` no for `front-desk-client`. In that run `loan-service` still gets yes: no consumer version is deployed to production in the fresh broker, so nothing depends on it yet.
+
+## Jenkins (week 38)
+
+Jenkins runs in a local Docker container with configuration as code, ensuring consistent builds. It uses an SSH agent for builds and denies anonymous access for security. The Jenkinsfile in the repository root drives the build process with stages for checkout, consumer build, parallel tests, and a summary. The parallel tests include "Service tests" and "Contract (folder)", each running in separate workspaces to avoid target/ sharing.
+
+Measured builds on a local run show a cold build duration of 147.5 seconds and a warm build of 73.3 seconds. The build process includes 28 passed tests, 1 skipped, and 0 failures. Controls include `BREAK_DB=true` which fails the build with one failure due to `MigrationTest.returnedColumnExists`. Stopping the agent during a build causes a FAILURE after 629 seconds.
+
+Commands to manage the Jenkins stack include `scripts/jenkins-up.ps1`, `scripts/jenkins-up.sh`, `scripts/jenkins-build.ps1`, `scripts/jenkins-build.sh`, and `scripts/jenkins-down.ps1`. These scripts start and stop the stack, trigger builds, and manage volumes.
+
+A comparison between GitHub Actions and Jenkins highlights the differences in pipeline location, execution environment, secrets handling, exposure, and what needs manual operation.
+
+| Feature                  | GitHub Actions | Jenkins       |
+|--------------------------|----------------|---------------|
+| Where the pipeline lives   | Repository     | Local Docker  |
+| Where it runs              | Hosted         | 127.0.0.1     |
+| Secrets                  | Repository and environment secrets | Local files in `jenkins/secrets` (never committed) |
+| Exposure                 | Hosted (GitHub-hosted runner) | Local only (127.0.0.1) |
+| What you must operate yourself | Repository configuration and secrets management | Local container management and plugin updates |
+
+**Trade-offs:**
+
+- Root-equivalent Docker socket: Allows agent to control the host Docker daemon but increases security risk.
+- Host key pinning: Ensures security by restricting SSH access to the agent but limits flexibility.
+- Plugin pins: Require manual updates when plugins are updated.
+- Local-only: Not accessible from the internet, limiting integration and sharing.
 
 ## Project layout
 
@@ -111,6 +138,8 @@ The repository (generated from `git ls-files`):
 ```
 .
 ├── consumer/            (Pact consumer, Java client + Pact tests)
+├── Jenkinsfile          (Jenkins pipeline: consumer, service and contract stages)
+├── jenkins/             (local Jenkins: compose.yaml, Dockerfiles, plugins.txt, casc/, init.groovy.d/)
 ├── pact/
 │   └── compose.yaml     (local Pact Broker)
 ├── .github/
@@ -122,6 +151,12 @@ The repository (generated from `git ls-files`):
 │   │   └── maven-wrapper.properties
 │   └── maven.config
 ├── scripts/
+│   ├── jenkins-build.ps1
+│   ├── jenkins-build.sh
+│   ├── jenkins-down.ps1
+│   ├── jenkins-down.sh
+│   ├── jenkins-up.ps1
+│   ├── jenkins-up.sh
 │   └── summarize_tests.py
 ├── src/
 │   ├── main/
@@ -179,4 +214,4 @@ The repository (generated from `git ls-files`):
 ```
 
 ## Next
-Week 38: Jenkins as a second pipeline next to GitHub Actions, reusing the same contract flow.
+Week 39: Kubernetes with kind and Helm, deploying the service and the broker to a local cluster.
