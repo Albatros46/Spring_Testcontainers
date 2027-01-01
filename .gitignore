@@ -27,3 +27,7 @@ Thumbs.db
 .project
 .classpath
 .settings/
+
+# Jenkins local secrets (never commit)
+jenkins/.env
+jenkins/secrets/
