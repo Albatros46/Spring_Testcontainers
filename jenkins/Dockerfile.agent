@@ -7,3 +7,8 @@ COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 # Fixed host key, copied into the volume sta-jenkins-hostkey by compose (hostkey-init).
 # Stops sshd from generating a new key on every start, which the controller would reject.
 RUN echo 'HostKey /etc/ssh/host-keys/ssh_host_ed25519_key' >> /etc/ssh/sshd_config
+
+# Maven cache volume: create the directory owned by jenkins so a new named volume starts writable.
+RUN mkdir -p /home/jenkins/.m2 && chown -R jenkins:jenkins /home/jenkins/.m2
+# Docker socket is root:root 660 on Docker Desktop: put jenkins in group root so ssh sessions keep the access (group_add alone is not inherited by sshd sessions).
+RUN usermod -aG root jenkins

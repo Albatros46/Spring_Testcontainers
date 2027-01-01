@@ -50,6 +50,9 @@ services:
       dockerfile: Dockerfile.agent
     image: sta-jenkins-agent:local
     container_name: sta-jenkins-agent
+    # The Docker socket is root:root 660 on Docker Desktop; group 0 lets the jenkins user use it (docker-outside-of-docker).
+    group_add:
+      - "0"
     restart: unless-stopped
     env_file: .env
     depends_on:
@@ -66,5 +69,6 @@ services:
     environment:
       - TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal
       - TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+      - DOCKER_HOST=unix:///var/run/docker.sock
     networks:
       - sta-jenkins-net
