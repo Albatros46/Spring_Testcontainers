@@ -1,5 +1,5 @@
 
-param([switch]$BreakDb)
+param([switch]$BreakDb, [string]$Job = "spring-testcontainers")
 
 # Read Jenkins admin credentials from jenkins/.env
 $jenkinsEnvPath = Join-Path (Get-Location).Path "jenkins/.env"
@@ -31,7 +31,7 @@ $authString = "$JENKINS_ADMIN_ID`:$JENKINS_ADMIN_PASSWORD"
 $authHeader = "Basic $([Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($authString)))"
 
 # Get crumb
-$crumbResponse = Invoke-WebRequest -Uri "$baseUrl/crumbIssuer/api/json" -Method Get -Headers @{ Authorization = $authHeader }
+$crumbResponse = Invoke-WebRequest -Uri "$baseUrl/crumbIssuer/api/json" -Method Get -Headers @{ Authorization = $authHeader } -UseBasicParsing -SessionVariable jsess
 if ($crumbResponse.StatusCode -ne 200) {
     Write-Error "Failed to get crumb from Jenkins"
     exit 1
@@ -44,11 +44,11 @@ $crumb = $crumbData.crumb
 if ($BreakDb) { $breakValue = "true" } else { $breakValue = "false" }
 
 # Trigger build with parameter
-$jobBuildUrl = "$baseUrl/job/spring-testcontainers/buildWithParameters?BREAK_DB=$breakValue"
+$jobBuildUrl = "$baseUrl/job/$Job/buildWithParameters?BREAK_DB=$breakValue"
 $headers = @{ Authorization = $authHeader }
 $headers[$crumbRequestField] = $crumb
 
-$buildResp = Invoke-WebRequest -Uri $jobBuildUrl -Method Post -Headers $headers -UseBasicParsing -MaximumRedirection 0 -ErrorAction Stop
+$buildResp = Invoke-WebRequest -Uri $jobBuildUrl -Method Post -Headers $headers -UseBasicParsing -WebSession $jsess -MaximumRedirection 0 -ErrorAction Stop
 if ($buildResp.StatusCode -ne 201) {
     Write-Error "Failed to start Jenkins build"
     exit 1
@@ -66,7 +66,7 @@ $queueItemUrl = "$baseUrl/queue/item/$queueId/api/json"
 $buildNumber = $null
 $started = Get-Date
 while ($true) {
-    $queueItemResp = Invoke-WebRequest -Uri $queueItemUrl -Method Get -Headers @{ Authorization = $authHeader } -UseBasicParsing
+    $queueItemResp = Invoke-WebRequest -Uri $queueItemUrl -Method Get -Headers @{ Authorization = $authHeader } -UseBasicParsing -WebSession $jsess
     $queueItem = $queueItemResp.Content | ConvertFrom-Json
     if ($queueItem.PSObject.Properties.Name -contains "executable" -and $queueItem.executable) {
         $buildNumber = $queueItem.executable.number
@@ -79,11 +79,11 @@ while ($true) {
     }
 }
 
-$buildUrl = "$baseUrl/job/spring-testcontainers/$buildNumber/api/json"
+$buildUrl = "$baseUrl/job/$Job/$buildNumber/api/json"
 $buildStarted = $false
 $startTime = Get-Date
 while ($true) {
-    $buildResp = Invoke-WebRequest -Uri $buildUrl -Method Get -Headers @{ Authorization = $authHeader } -UseBasicParsing
+    $buildResp = Invoke-WebRequest -Uri $buildUrl -Method Get -Headers @{ Authorization = $authHeader } -UseBasicParsing -WebSession $jsess
     $buildData = $buildResp.Content | ConvertFrom-Json
     if (-not $buildData.building) {
         break
@@ -106,9 +106,9 @@ Write-Output ("Build result: $($buildData.result)")
 Write-Output ("Duration: $buildDurationSec seconds")
 
 # Get test report if available
-$testReportUrl = "$baseUrl/job/spring-testcontainers/$buildNumber/testReport/api/json"
+$testReportUrl = "$baseUrl/job/$Job/$buildNumber/testReport/api/json"
 try {
-    $testResp = Invoke-WebRequest -Uri $testReportUrl -Method Get -Headers @{ Authorization = $authHeader } -UseBasicParsing
+    $testResp = Invoke-WebRequest -Uri $testReportUrl -Method Get -Headers @{ Authorization = $authHeader } -UseBasicParsing -WebSession $jsess
     if ($testResp.StatusCode -eq 200) {
         $testData = $testResp.Content | ConvertFrom-Json
         $passCount = $testData.passCount
