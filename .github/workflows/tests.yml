@@ -9,6 +9,10 @@ on:
         description: "Run the migration test expecting a missing column (must fail)"
         type: boolean
         default: false
+      pact_break:
+        description: "Contract test: consumer expects shelfMark, provider does not return it (verification and can-i-deploy must fail)"
+        type: boolean
+        default: false
   schedule:
     - cron: '41 2 * * 1'
 permissions:
@@ -48,3 +52,84 @@ jobs:
             target/surefire-reports/
             target/failsafe-reports/
           if-no-files-found: warn
+
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      pact-broker:
+        image: pactfoundation/pact-broker@sha256:ed3a285d1e54559d5883cec9300f9e7b710cd695827c7de6afbaea040887ce5b
+        ports:
+          - "9292:9292"
+        env:
+          PACT_BROKER_DATABASE_ADAPTER: sqlite
+          PACT_BROKER_DATABASE_NAME: /tmp/pact_broker.sqlite
+          PACT_BROKER_BASIC_AUTH_USERNAME: pact-local
+          PACT_BROKER_BASIC_AUTH_PASSWORD: local-only-not-a-secret
+        options: >-
+          --health-cmd "ruby -rnet/http -e 'u=URI(\"http://127.0.0.1:9292/diagnostic/status/heartbeat\"); r=Net::HTTP.start(u.host,u.port){|h| q=Net::HTTP::Get.new(u); q.basic_auth(ENV[\"PACT_BROKER_BASIC_AUTH_USERNAME\"],ENV[\"PACT_BROKER_BASIC_AUTH_PASSWORD\"]); h.request(q)}; exit(r.is_a?(Net::HTTPSuccess) ? 0 : 1)'"
+          --health-interval 3s --health-timeout 5s --health-retries 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Consumer tests
+        env:
+          PACT_BREAK: ${{ inputs.pact_break }}
+        run: |
+          EXTRA=""
+          if [ "$PACT_BREAK" = "true" ]; then EXTRA="-Dpact.break=true"; fi
+          ./mvnw -B -f consumer/pom.xml clean verify $EXTRA
+      - name: Publish pacts
+        run: docker run --rm --network host -v "$GITHUB_WORKSPACE/consumer/target/pacts:/pacts" pactfoundation/pact-cli@sha256:72f1df83a7c42abd02e69a0fa21c3adc037d72c2852daa9f2910bb35617b207b broker publish /pacts --consumer-app-version "$GITHUB_SHA" --branch "$GITHUB_REF_NAME" --broker-base-url http://127.0.0.1:9292 --broker-username pact-local --broker-password local-only-not-a-secret
+      - name: Provider verification with publishing
+        id: provider
+        run: ./mvnw -B -f pom.xml verify -Dpactbroker.url=http://127.0.0.1:9292 -Dpactbroker.auth.username=pact-local -Dpactbroker.auth.password=local-only-not-a-secret -Dpact.provider.version=$GITHUB_SHA -Dpact.provider.branch=$GITHUB_REF_NAME -Dpact.verifier.publishResults=true -Dtest=LoanServiceBrokerContractTest -Dsurefire.failIfNoSpecifiedTests=false
+        continue-on-error: true
+      - name: Create environment and can-i-deploy
+        env:
+          PACT_BREAK: ${{ inputs.pact_break }}
+          PACT_CLI: pactfoundation/pact-cli@sha256:72f1df83a7c42abd02e69a0fa21c3adc037d72c2852daa9f2910bb35617b207b
+          PROVIDER_OUTCOME: ${{ steps.provider.outcome }}
+        run: |
+          BROKER_ARGS="--broker-base-url http://127.0.0.1:9292 --broker-username pact-local --broker-password local-only-not-a-secret"
+          CLI="docker run --rm --network host $PACT_CLI broker"
+          out=$($CLI create-environment --name production $BROKER_ARGS 2>&1) || { echo "$out" | grep -qE "already (exists|used)" || { echo "$out"; exit 1; }; }
+          {
+            echo "## Contract verdicts"
+            echo ""
+            echo "Provider verification (loan-service): $PROVIDER_OUTCOME"
+            echo ""
+            echo "| Pacticipant | can-i-deploy to production |"
+            echo "| --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          for client in loan-service front-desk-client; do
+            if $CLI can-i-deploy --pacticipant "$client" --version "$GITHUB_SHA" --to-environment production $BROKER_ARGS; then
+              verdict=YES
+            else
+              verdict=NO
+            fi
+            echo "| $client | $verdict |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$client" = "loan-service" ] && [ "$verdict" = "YES" ]; then
+              $CLI record-deployment --pacticipant loan-service --version "$GITHUB_SHA" --environment production $BROKER_ARGS
+            fi
+            if [ "$PACT_BREAK" != "true" ] && [ "$verdict" = "NO" ]; then failed=1; fi
+          done
+          if [ "$PACT_BREAK" = "true" ]; then
+            echo "pact_break demo: the job is expected to end red (provider verification red, consumer can-i-deploy NO)." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          exit $failed
+      - name: Upload pacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pacts
+          path: consumer/target/pacts/
+          if-no-files-found: error
