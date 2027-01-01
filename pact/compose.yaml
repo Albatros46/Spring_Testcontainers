@@ -1,0 +1,29 @@
+name: h37-pact
+
+services:
+  pact-broker:
+    image: pactfoundation/pact-broker@sha256:ed3a285d1e54559d5883cec9300f9e7b710cd695827c7de6afbaea040887ce5b
+    container_name: h37-pact-broker
+    restart: "no"
+    ports:
+      - "127.0.0.1:9292:9292"
+    networks:
+      - contract
+    environment:
+      # The credentials below are local-only defaults: override with environment variables for shared use
+      PACT_BROKER_DATABASE_ADAPTER: sqlite
+      PACT_BROKER_DATABASE_NAME: /tmp/pact_broker.sqlite
+      PACT_BROKER_BASIC_AUTH_USERNAME: ${PACT_BROKER_USERNAME:-pact-local}
+      PACT_BROKER_BASIC_AUTH_PASSWORD: ${PACT_BROKER_PASSWORD:-local-only-not-a-secret}
+      PACT_BROKER_PORT: "9292"
+      PACT_BROKER_LOG_LEVEL: info
+    healthcheck:
+      test: ["CMD-SHELL", "ruby -rnet/http -e 'u=URI(\"http://127.0.0.1:9292/diagnostic/status/heartbeat\"); r=Net::HTTP.start(u.host,u.port){|h| q=Net::HTTP::Get.new(u); q.basic_auth(ENV[\"PACT_BROKER_BASIC_AUTH_USERNAME\"],ENV[\"PACT_BROKER_BASIC_AUTH_PASSWORD\"]); h.request(q)}; exit(r.is_a?(Net::HTTPSuccess) ? 0 : 1)'"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+networks:
+  contract:
+    name: h37-contract

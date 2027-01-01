@@ -40,6 +40,9 @@ public class LoanServiceClientPactTest {
                         o.stringType("isbn", "978-0-00-000000-1");
                         o.stringType("title", "Example Title");
                         o.stringType("author", "Alex Tester");
+                        if (Boolean.getBoolean("pact.break")) {
+                            o.stringType("shelfMark", "A-1");
+                        }
                     }).build())
                 )
             ).toPact();
