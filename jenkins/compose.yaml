@@ -54,7 +54,7 @@ services:
     group_add:
       - "0"
     restart: unless-stopped
-    env_file: .env
+    # No env_file here: builds run on this agent and must not see the admin credentials.
     depends_on:
       jenkins:
         condition: service_healthy
@@ -67,6 +67,7 @@ services:
     extra_hosts:
       - host.docker.internal:host-gateway
     environment:
+      - JENKINS_AGENT_SSH_PUBKEY=${JENKINS_AGENT_SSH_PUBKEY}
       - TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal
       - TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
       - DOCKER_HOST=unix:///var/run/docker.sock
