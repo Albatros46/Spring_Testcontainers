@@ -100,6 +100,8 @@ Both tests use the same provider states, which set up the database with `TRUNCAT
 
 **CI:** the `contract` job in `.github/workflows/tests.yml` runs the same steps with the broker as a service container. It writes the verdicts to the job summary and uploads the pacts as an artifact. The `pact_break` input of `workflow_dispatch` runs the demo; that job is then expected to end red.
 
+**Coverage and partial runs:** the three provider-verification calls (`Jenkinsfile` "Contract (folder)", the `contract` job in `tests.yml`, and `scripts/pact-flow.ps1`) run only one test class and pass `-Djacoco.skip=true`; each has the comment "contract verification only - coverage is measured by the full verify". A full `verify` never gets that flag, so the JaCoCo minimums always apply to the full suite.
+
 Known limits: the timestamp matcher on `lentAt` falls back because the service returns nanoseconds; the broker logs a parse warning, but all five interactions verify.
 
 CI, first runs after v1.1.0: push run green - `verify` 60 s (19 tests, the broker test skipped by design), `contract` 74 s, `can-i-deploy` yes for both pacticipants. Manual `pact_break=true`: `verify` green, `contract` red with "Actual map is missing the following keys: shelfMark" and `can-i-deploy` no for `front-desk-client`. In that run `loan-service` still gets yes: no consumer version is deployed to production in the fresh broker, so nothing depends on it yet.

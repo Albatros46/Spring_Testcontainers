@@ -55,7 +55,8 @@ try {
     Write-Output '== step: provider verification with publishing'
     $report = Join-Path $root 'target\surefire-reports\io.github.albatros46.loans.contract.LoanServiceBrokerContractTest.txt'
     if (Test-Path $report) { Remove-Item $report -Force }
-    & "$root\mvnw.cmd" -B -f "$root\pom.xml" verify "-Dpactbroker.url=$broker" "-Dpactbroker.auth.username=$pactUser" "-Dpactbroker.auth.password=$pactPass" "-Dpact.provider.version=$version" "-Dpact.provider.branch=$branch" "-Dpact.verifier.publishResults=true" "-Dtest=LoanServiceBrokerContractTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+    # contract verification only - coverage is measured by the full verify
+    & "$root\mvnw.cmd" -B -f "$root\pom.xml" verify "-Djacoco.skip=true" "-Dpactbroker.url=$broker" "-Dpactbroker.auth.username=$pactUser" "-Dpactbroker.auth.password=$pactPass" "-Dpact.provider.version=$version" "-Dpact.provider.branch=$branch" "-Dpact.verifier.publishResults=true" "-Dtest=LoanServiceBrokerContractTest" "-Dsurefire.failIfNoSpecifiedTests=false"
     # One test template runs once per Pact interaction (5 here): require a positive count, no failures, errors or skips.
     $passed = (Test-Path $report) -and ((Get-Content $report) -match '^Tests run: [1-9][0-9]*, Failures: 0, Errors: 0, Skipped: 0').Count -gt 0
     if (-not $passed) {

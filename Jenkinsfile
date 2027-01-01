@@ -47,7 +47,8 @@ pipeline {
                         ws("${env.WORKSPACE}@3") {
                             unstash 'src'
                             sh 'chmod +x mvnw'
-                            sh './mvnw -B verify -Dpact.folder.excluded= -Dtest=LoanServiceContractTest -Dsurefire.failIfNoSpecifiedTests=false'
+                            // contract verification only - coverage is measured by the full verify
+                            sh './mvnw -B verify -Djacoco.skip=true -Dpact.folder.excluded= -Dtest=LoanServiceContractTest -Dsurefire.failIfNoSpecifiedTests=false'
                         }
                     }
                     post {

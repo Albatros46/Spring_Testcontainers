@@ -89,7 +89,8 @@ jobs:
         run: docker run --rm --network host -v "$GITHUB_WORKSPACE/consumer/target/pacts:/pacts" pactfoundation/pact-cli@sha256:72f1df83a7c42abd02e69a0fa21c3adc037d72c2852daa9f2910bb35617b207b broker publish /pacts --consumer-app-version "$GITHUB_SHA" --branch "$GITHUB_REF_NAME" --broker-base-url http://127.0.0.1:9292 --broker-username pact-local --broker-password local-only-not-a-secret
       - name: Provider verification with publishing
         id: provider
-        run: ./mvnw -B -f pom.xml verify -Dpactbroker.url=http://127.0.0.1:9292 -Dpactbroker.auth.username=pact-local -Dpactbroker.auth.password=local-only-not-a-secret -Dpact.provider.version=$GITHUB_SHA -Dpact.provider.branch=$GITHUB_REF_NAME -Dpact.verifier.publishResults=true -Dtest=LoanServiceBrokerContractTest -Dsurefire.failIfNoSpecifiedTests=false
+        # contract verification only - coverage is measured by the full verify
+        run: ./mvnw -B -f pom.xml verify -Djacoco.skip=true -Dpactbroker.url=http://127.0.0.1:9292 -Dpactbroker.auth.username=pact-local -Dpactbroker.auth.password=local-only-not-a-secret -Dpact.provider.version=$GITHUB_SHA -Dpact.provider.branch=$GITHUB_REF_NAME -Dpact.verifier.publishResults=true -Dtest=LoanServiceBrokerContractTest -Dsurefire.failIfNoSpecifiedTests=false
         continue-on-error: true
       - name: Create environment and can-i-deploy
         env:
