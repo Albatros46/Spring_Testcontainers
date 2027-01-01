@@ -85,12 +85,34 @@ To check that the tests can fail, these controls were run:
 - Slower than mocks or an in-memory database
 - Tests what mocks cannot (database rules, SQL dialect, concurrent inserts)
 
+## Contract tests (week 37)
+
+The consumer `consumer/` (group `io.github.albatros46`, version 1.1.0) is a small Java client for this service. Its Pact JVM 4.7.8 tests (`LoanServiceClientPactTest`) describe five interactions: book found, book not found, search by tester, book not lent, book already lent. Running them writes a Pact V4 file to `consumer/target/pacts/`.
+
+The service verifies that file in two ways:
+
+- `LoanServiceContractTest` reads the local folder and runs on every `mvnw verify`. It is skipped when the system property `pactbroker.url` is set.
+- `LoanServiceBrokerContractTest` reads the pacts from a Pact Broker and publishes the verification result. It runs only when `pactbroker.url` is set.
+
+Both tests use the same provider states, which set up the database with `TRUNCATE` and explicit ids.
+
+**Local broker flow:** `pact/compose.yaml` starts the open-source Pact Broker (v2.125.0, SQLite, basic auth, port 9292 on 127.0.0.1). `scripts/pact-flow.ps1` runs the whole chain: start broker, consumer tests, publish, provider verification with publishing, `can-i-deploy` for both pacticipants, and `compose down` without `-v`. A normal run ends with `FLOW GREEN` and exit 0. With `PACT_BREAK=1` the consumer expects an extra field `shelfMark` that the provider does not return. The provider turns red and `can-i-deploy` for the consumer answers NO; the script then exits 0 because the red result is the expected outcome. Measured locally: 83 s on a warm broker image, 100 s when the broker image is pulled again.
+
+**CI:** the `contract` job in `.github/workflows/tests.yml` runs the same steps with the broker as a service container. It writes the verdicts to the job summary and uploads the pacts as an artifact. The `pact_break` input of `workflow_dispatch` runs the demo; that job is then expected to end red.
+
+Known limits: the `verify` job does not build the consumer first, so on a fresh checkout without `consumer/target/pacts/` the folder contract test fails loudly (`NoPactsFoundException`). The timestamp matcher on `lentAt` falls back because the service returns nanoseconds; the broker logs a parse warning, but all five interactions verify.
+
+CI: see the first run after v1.1.0.
+
 ## Project layout
 
 The repository (generated from `git ls-files`):
 
 ```
 .
+├── consumer/            (Pact consumer, Java client + Pact tests)
+├── pact/
+│   └── compose.yaml     (local Pact Broker)
 ├── .github/
 │   ├── workflows/
 │   │   └── tests.yml
@@ -157,4 +179,4 @@ The repository (generated from `git ls-files`):
 ```
 
 ## Next
-Week 37 adds contract tests with Pact against this service.
+Week 38: Jenkins as a second pipeline next to GitHub Actions, reusing the same contract flow.
