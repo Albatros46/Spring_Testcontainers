@@ -31,7 +31,14 @@ pipeline {
                             unstash 'src'
                             sh 'chmod +x mvnw'
                             sh "./mvnw -B verify${params.BREAK_DB ? ' -Dtc.break=true' : ''}"
-                            junit allowEmptyResults: false, testResults: 'target/surefire-reports/*.xml'
+                        }
+                    }
+                    post {
+                        // in post, so a failing Maven run still publishes the report that names the failing test
+                        always {
+                            ws("${env.WORKSPACE}@2") {
+                                junit allowEmptyResults: false, testResults: 'target/surefire-reports/*.xml'
+                            }
                         }
                     }
                 }
@@ -41,7 +48,13 @@ pipeline {
                             unstash 'src'
                             sh 'chmod +x mvnw'
                             sh './mvnw -B verify -Dpact.folder.excluded= -Dtest=LoanServiceContractTest -Dsurefire.failIfNoSpecifiedTests=false'
-                            junit allowEmptyResults: false, testResults: 'target/surefire-reports/*.xml'
+                        }
+                    }
+                    post {
+                        always {
+                            ws("${env.WORKSPACE}@3") {
+                                junit allowEmptyResults: false, testResults: 'target/surefire-reports/*.xml'
+                            }
                         }
                     }
                 }
