@@ -102,15 +102,15 @@ Both tests use the same provider states, which set up the database with `TRUNCAT
 
 Known limits: the timestamp matcher on `lentAt` falls back because the service returns nanoseconds; the broker logs a parse warning, but all five interactions verify.
 
-CI: see the first run after v1.2.0.
-
 CI, first runs after v1.1.0: push run green - `verify` 60 s (19 tests, the broker test skipped by design), `contract` 74 s, `can-i-deploy` yes for both pacticipants. Manual `pact_break=true`: `verify` green, `contract` red with "Actual map is missing the following keys: shelfMark" and `can-i-deploy` no for `front-desk-client`. In that run `loan-service` still gets yes: no consumer version is deployed to production in the fresh broker, so nothing depends on it yet.
 
 ## Jenkins (week 38)
 
 Jenkins runs in a local Docker container with configuration as code, ensuring consistent builds. It uses an SSH agent for builds and denies anonymous access for security. The Jenkinsfile in the repository root drives the build process with stages for checkout, consumer build, parallel tests, and a summary. The parallel tests include "Service tests" and "Contract (folder)", each running in separate workspaces to avoid target/ sharing.
 
-Measured builds on a local run show a cold build duration of 147.5 seconds and a warm build of 73.3 seconds. The build process includes 28 passed tests, 1 skipped, and 0 failures. Controls include `BREAK_DB=true` which fails the build with one failure due to `MigrationTest.returnedColumnExists`. Stopping the agent during a build causes a FAILURE after 629 seconds.
+Measured builds on a local run show a cold build duration of 147.5 seconds and a warm build of 73.3 seconds. The build process includes 28 passed tests, 1 skipped, and 0 failures. Controls include `BREAK_DB=true` which fails the build with one failure due to `MigrationTest.returnedColumnExists`. Stopping the agent during a build causes a FAILURE after 629 seconds. Each parallel stage publishes its JUnit report in `post { always }`, so a red Maven run still shows the failing test in Jenkins (before that fix the `BREAK_DB` build was red with 0 failed tests in the report). The agent container gets only its SSH public key from `jenkins/.env`, never the admin credentials, because every build runs there.
+
+CI and Jenkins after v1.2.0: GitHub push run green - `verify` 39 s, `contract` 57 s, `jenkins-lint` 39 s (hadolint, controller image build, declarative linter). Jenkins job built from GitHub `main`: SUCCESS in 96.7 s on the first run and 70.1 s warm, 28 passed and 1 skipped; `BREAK_DB=true`: FAILURE in 70.0 s with 27 passed, 1 failed (`MigrationTest.returnedColumnExists`), 1 skipped.
 
 Commands to manage the Jenkins stack include `scripts/jenkins-up.ps1`, `scripts/jenkins-up.sh`, `scripts/jenkins-build.ps1`, `scripts/jenkins-build.sh`, and `scripts/jenkins-down.ps1`. These scripts start and stop the stack, trigger builds, and manage volumes.
 
@@ -118,8 +118,8 @@ A comparison between GitHub Actions and Jenkins highlights the differences in pi
 
 | Feature                  | GitHub Actions | Jenkins       |
 |--------------------------|----------------|---------------|
-| Where the pipeline lives   | Repository     | Local Docker  |
-| Where it runs              | Hosted         | 127.0.0.1     |
+| Where the pipeline is defined | `.github/workflows/tests.yml` | `Jenkinsfile` |
+| Where it runs              | GitHub-hosted runners | Local Docker: controller + SSH agent |
 | Secrets                  | Repository and environment secrets | Local files in `jenkins/secrets` (never committed) |
 | Exposure                 | Hosted (GitHub-hosted runner) | Local only (127.0.0.1) |
 | What you must operate yourself | Repository configuration and secrets management | Local container management and plugin updates |
