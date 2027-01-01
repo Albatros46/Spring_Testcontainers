@@ -133,3 +133,38 @@ jobs:
           name: pacts
           path: consumer/target/pacts/
           if-no-files-found: error
+
+  jenkins-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Hadolint controller and agent
+        run: |
+          docker run --rm -i hadolint/hadolint@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569 < jenkins/Dockerfile.controller
+          docker run --rm -i hadolint/hadolint@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569 < jenkins/Dockerfile.agent
+      - name: actionlint
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -shellcheck=
+      - name: Build controller image
+        run: docker build -f jenkins/Dockerfile.controller -t sta-jenkins-controller:ci jenkins
+      - name: Start controller with configuration as code
+        run: |
+          ssh-keygen -t ed25519 -N "" -q -f "$RUNNER_TEMP/hk" -C ci-host
+          JENKINS_AGENT_HOST_PUBKEY=$(cat "$RUNNER_TEMP/hk.pub")
+          docker run -d --name jenkins-ci -p 127.0.0.1:18090:8080 \
+            -e JENKINS_ADMIN_ID=ci-admin \
+            -e JENKINS_ADMIN_PASSWORD=ci-only-not-a-secret \
+            -e JENKINS_AGENT_HOST_PUBKEY="$JENKINS_AGENT_HOST_PUBKEY" \
+            -v "$GITHUB_WORKSPACE/jenkins/casc:/var/jenkins_home/casc:ro" \
+            -v "$GITHUB_WORKSPACE/jenkins/init.groovy.d:/var/jenkins_home/init.groovy.d:ro" \
+            sta-jenkins-controller:ci
+          timeout 300 bash -c 'until curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18090/login | grep -q 200; do sleep 2; done'
+      - name: Validate Jenkinsfile with the controller linter
+        run: |
+          crumb=$(curl -s -c "$RUNNER_TEMP/cj" -u ci-admin:ci-only-not-a-secret http://127.0.0.1:18090/crumbIssuer/api/json | jq -r '.crumb')
+          body=$(curl -s -b "$RUNNER_TEMP/cj" -u ci-admin:ci-only-not-a-secret -H "Jenkins-Crumb:$crumb" --form-string "jenkinsfile=$(cat Jenkinsfile)" http://127.0.0.1:18090/pipeline-model-converter/validate)
+          echo "$body" | grep -q "successfully validated" || { echo "$body"; exit 1; }
+      - name: Remove controller
+        if: always()
+        run: docker rm -f jenkins-ci || true
