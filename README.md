@@ -91,7 +91,7 @@ The consumer `consumer/` (group `io.github.albatros46`, version 1.1.0) is a smal
 
 The service verifies that file in two ways:
 
-- `LoanServiceContractTest` reads the local folder and runs on every `mvnw verify`. It is skipped when the system property `pactbroker.url` is set.
+- `LoanServiceContractTest` reads the local folder. It carries the JUnit tag `pact-folder`, which a plain `mvnw verify` excludes, because the folder exists only after the consumer build. Run it with `./mvnw -f consumer/pom.xml verify` and then `./mvnw verify -Dpact.folder.excluded=`. It is skipped when the system property `pactbroker.url` is set.
 - `LoanServiceBrokerContractTest` reads the pacts from a Pact Broker and publishes the verification result. It runs only when `pactbroker.url` is set.
 
 Both tests use the same provider states, which set up the database with `TRUNCATE` and explicit ids.
@@ -100,7 +100,7 @@ Both tests use the same provider states, which set up the database with `TRUNCAT
 
 **CI:** the `contract` job in `.github/workflows/tests.yml` runs the same steps with the broker as a service container. It writes the verdicts to the job summary and uploads the pacts as an artifact. The `pact_break` input of `workflow_dispatch` runs the demo; that job is then expected to end red.
 
-Known limits: the `verify` job does not build the consumer first, so on a fresh checkout without `consumer/target/pacts/` the folder contract test fails loudly (`NoPactsFoundException`). The timestamp matcher on `lentAt` falls back because the service returns nanoseconds; the broker logs a parse warning, but all five interactions verify.
+Known limits: the timestamp matcher on `lentAt` falls back because the service returns nanoseconds; the broker logs a parse warning, but all five interactions verify.
 
 CI: see the first run after v1.1.0.
 

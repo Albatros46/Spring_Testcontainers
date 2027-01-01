@@ -4,6 +4,7 @@ import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
 import au.com.dius.pact.provider.junitsupport.State;
 import au.com.dius.pact.provider.junitsupport.Provider;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,6 +19,9 @@ import au.com.dius.pact.provider.junit5.HttpTestTarget;
 import au.com.dius.pact.provider.junit5.PactVerificationContext;
 import au.com.dius.pact.provider.spring.junit5.PactVerificationSpringProvider;
 
+// Reads consumer/target/pacts, which exists only after the consumer build: excluded from a plain verify,
+// run it with -Dpact.folder.excluded= after 'mvnw -f consumer/pom.xml verify'. CI verifies through the broker.
+@Tag("pact-folder")
 @DisabledIfSystemProperty(named = "pactbroker.url", matches = ".+")
 @Provider("loan-service")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
