@@ -3,3 +3,7 @@ FROM docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a5
 FROM jenkins/ssh-agent:jdk21@sha256:6e60dfb5955791ce10d735465eea81d75a352cff11133faf18ca44c30752a837
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 # Docker CLI talks to the host daemon through a mounted socket (docker-outside-of-docker), so no daemon is started in the image.
+
+# Fixed host key, copied into the volume sta-jenkins-hostkey by compose (hostkey-init).
+# Stops sshd from generating a new key on every start, which the controller would reject.
+RUN echo 'HostKey /etc/ssh/host-keys/ssh_host_ed25519_key' >> /etc/ssh/sshd_config

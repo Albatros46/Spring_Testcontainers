@@ -1,0 +1,70 @@
+name: sta-jenkins
+networks:
+  sta-jenkins-net:
+    driver: bridge
+
+volumes:
+  sta-jenkins-home:
+    name: sta-jenkins-home
+  sta-jenkins-m2:
+    name: sta-jenkins-m2
+  sta-jenkins-hostkey:
+    name: sta-jenkins-hostkey
+
+services:
+  jenkins:
+    build:
+      context: .
+      dockerfile: Dockerfile.controller
+    image: sta-jenkins-controller:local
+    container_name: sta-jenkins-controller
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - sta-jenkins-home:/var/jenkins_home
+      - ./casc:/var/jenkins_home/casc:ro
+      - ./secrets/agent_key:/run/secrets/agent_key:ro
+      - ./init.groovy.d:/var/jenkins_home/init.groovy.d:ro
+    healthcheck:
+      test: curl -fsS http://localhost:8080/login
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks:
+      - sta-jenkins-net
+
+  hostkey-init:
+    image: sta-jenkins-agent:local
+    pull_policy: never
+    user: root
+    entrypoint: ["sh", "-c", "cp /src/ssh_host_ed25519_key /k/ssh_host_ed25519_key && cp /src/ssh_host_ed25519_key.pub /k/ssh_host_ed25519_key.pub && chown 0:0 /k/ssh_host_ed25519_key && chmod 600 /k/ssh_host_ed25519_key"]
+    volumes:
+      - ./secrets:/src:ro
+      - sta-jenkins-hostkey:/k
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    image: sta-jenkins-agent:local
+    container_name: sta-jenkins-agent
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      jenkins:
+        condition: service_healthy
+      hostkey-init:
+        condition: service_completed_successfully
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - sta-jenkins-m2:/home/jenkins/.m2
+      - sta-jenkins-hostkey:/etc/ssh/host-keys:ro
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    environment:
+      - TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal
+      - TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+    networks:
+      - sta-jenkins-net

@@ -1,0 +1,59 @@
+# secrets come from env; the agent key is read from the file mounted at /run/secrets/agent_key by jenkins/init.groovy.d (see the README).
+
+jenkins:
+  systemMessage: "Local Jenkins for the week 38 demo. Not for shared use."
+  numExecutors: 0
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  crumbIssuer:
+    standard: {}
+  nodes:
+    - permanent:
+        name: "docker-agent"
+        remoteFS: "/home/jenkins/agent"
+        numExecutors: 2
+        labelString: "docker"
+        mode: NORMAL
+        launcher:
+          ssh:
+            host: "agent"
+            port: 22
+            credentialsId: "docker-agent-key"
+            sshHostKeyVerificationStrategy:
+              manuallyProvidedKeyVerificationStrategy:
+                key: "${JENKINS_AGENT_HOST_PUBKEY}"
+
+jobs:
+  - script: |
+      pipelineJob('spring-testcontainers') {
+        description('Jenkins demo pipeline of Albatros46/Spring_Testcontainers')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('https://github.com/Albatros46/Spring_Testcontainers.git')
+                }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }
+
+unclassified:
+  location:
+    url: "http://127.0.0.1:8080/"
+
+security:
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false # trusted Job DSL seed script from this repo, script approval is not needed
