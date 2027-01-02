@@ -133,6 +133,60 @@ A comparison between GitHub Actions and Jenkins highlights the differences in pi
 - Plugin pins: Require manual updates when plugins are updated.
 - Local-only: Not accessible from the internet, limiting integration and sharing.
 
+## Quality gate (week 40)
+
+JaCoCo measures line and branch coverage of the service (`pom.xml`; the consumer is not measured). The `check` goal in `verify` fails the build below two minimums: line coverage 90 % and branch coverage 80 %. They were set from the first measurement (line 93.62 %, branch 80.00 %, main class excluded) and rounded down to the next 5 %. The main class `SpringTestcontainersApplication` is excluded from the check, because it only starts Spring and holds no logic.
+
+SonarQube Community Build adds static analysis: duplicated lines, bugs, vulnerabilities, code smells, security hotspots and the maintainability, reliability and security ratings. It runs locally from `sonar/compose.yaml`, and in CI as service containers of the `quality` job. The quality gate `portfolio-gate` judges the overall code, not only new code, because the first analysis has no baseline:
+
+| Condition | Gate |
+| --- | --- |
+| coverage | at least 90 % |
+| duplicated_lines_density | at most 3 % |
+| reliability_rating | A |
+| security_rating | A |
+| sqale_rating (maintainability) | A |
+
+Measured locally on 2027-01-02 (`scripts/quality.sh`, exit 0): coverage 90.7 %, line coverage 91.8 %, branch coverage 80.0 %, duplicated lines 0.0 %, bugs 0, vulnerabilities 0, code smells 0, security hotspots 0 to review, all three ratings A.
+
+Three control runs on scratch copies, not committed, checked that the gate catches real problems:
+- (a) coverage below the minimum: JaCoCo check red (line 0.69, branch 0.30, verify exit 1); gate ERROR on coverage 64.5 %.
+- (b) a 40-line block copied into a scratch class: gate ERROR on duplicated lines 5.5 % (limit 3 %); coverage also ERROR (48.3 %), because the copies have no tests.
+- (c) a planted reliability bug (a `Long` compared with `==`): reliability rating E, gate ERROR; coverage also ERROR (87.4 %), because the new code is untested.
+
+Security hotspots are listed by the scripts and in the CI job summary. None was marked as safe by hand.
+
+Run it locally (Docker Desktop must run):
+
+    scripts/sonar-up.sh      # or scripts/sonar-up.ps1: start SonarQube; first start sets the admin password, the analysis token and the gate
+    scripts/quality.sh       # verify, analysis, gate status and measures; --report-only reads the last analysis
+    scripts/sonar-down.sh    # stop; without -v, so the data volumes stay
+
+SonarQube avoids a change of `vm.max_map_count` on the host with `-Dnode.store.allow_mmap=false`. Its UI listens only on 127.0.0.1:9000. The admin password and the token are written only to the git-ignored `sonar/.env`.
+
+In CI the job `quality` starts SonarQube and PostgreSQL as service containers, sets the password and token at run time (masked), runs verify and the analysis with `sonar.qualitygate.wait=true`, and uploads the JaCoCo HTML report as artifact `jacoco-report`. The workflow input `quality_break` skips the API test `BooksApiTest`; then the JaCoCo check stops the build first, and the gate is red as well. CI results: see the first run after v1.3.0.
+
+Trade-offs: coverage is not test quality, because a line can be covered without any assertion. The CI SonarQube is ephemeral, so no history is kept between runs. Community Build has no branch analysis.
+
+## Phase 5 at a glance (weeks 29-40)
+
+Each week of the 52-week QA roadmap has a release in one of two repositories:
+
+| Week | Topic | Repository | Release |
+| --- | --- | --- | --- |
+| 29 | Docker basics for test automation | Docker_Test_Automation | [v1.0.0](https://github.com/Albatros46/Docker_Test_Automation/releases/tag/v1.0.0) |
+| 30 | Image quality: 52 to 0 vulnerabilities | Docker_Test_Automation | [v1.1.0](https://github.com/Albatros46/Docker_Test_Automation/releases/tag/v1.1.0) |
+| 31 | Selenium Grid with Docker Compose | Docker_Test_Automation | [v1.2.0](https://github.com/Albatros46/Docker_Test_Automation/releases/tag/v1.2.0) |
+| 32 | GitHub Actions in depth | Docker_Test_Automation | [v1.3.0](https://github.com/Albatros46/Docker_Test_Automation/releases/tag/v1.3.0) |
+| 33 | Test reporting with Allure | Docker_Test_Automation | [v1.4.0](https://github.com/Albatros46/Docker_Test_Automation/releases/tag/v1.4.0) |
+| 34 | Performance testing with Gatling | Docker_Test_Automation | [v1.5.0](https://github.com/Albatros46/Docker_Test_Automation/releases/tag/v1.5.0) |
+| 35 | Security testing with OWASP ZAP and Trivy | Docker_Test_Automation | [v1.6.0](https://github.com/Albatros46/Docker_Test_Automation/releases/tag/v1.6.0) |
+| 36 | Integration tests with Testcontainers | Spring_Testcontainers | [v1.0.0](https://github.com/Albatros46/Spring_Testcontainers/releases/tag/v1.0.0) |
+| 37 | Contract tests with Pact | Spring_Testcontainers | [v1.1.0](https://github.com/Albatros46/Spring_Testcontainers/releases/tag/v1.1.0) |
+| 38 | Jenkins pipeline | Spring_Testcontainers | [v1.2.0](https://github.com/Albatros46/Spring_Testcontainers/releases/tag/v1.2.0) |
+| 39 | Selenium Grid on Kubernetes | Docker_Test_Automation | [v1.7.0](https://github.com/Albatros46/Docker_Test_Automation/releases/tag/v1.7.0) |
+| 40 | SonarQube, JaCoCo and one quality gate | Spring_Testcontainers | [v1.3.0](https://github.com/Albatros46/Spring_Testcontainers/releases/tag/v1.3.0) |
+
 ## Project layout
 
 The repository (generated from `git ls-files`):
@@ -144,6 +198,7 @@ The repository (generated from `git ls-files`):
 ├── jenkins/             (local Jenkins: compose.yaml, Dockerfiles, plugins.txt, casc/, init.groovy.d/)
 ├── pact/
 │   └── compose.yaml     (local Pact Broker)
+├── sonar/               (local SonarQube: compose.yaml, .env.example)
 ├── .github/
 │   ├── workflows/
 │   │   └── tests.yml
@@ -159,6 +214,12 @@ The repository (generated from `git ls-files`):
 │   ├── jenkins-down.sh
 │   ├── jenkins-up.ps1
 │   ├── jenkins-up.sh
+│   ├── quality.ps1
+│   ├── quality.sh
+│   ├── sonar-down.ps1
+│   ├── sonar-down.sh
+│   ├── sonar-up.ps1
+│   ├── sonar-up.sh
 │   └── summarize_tests.py
 ├── src/
 │   ├── main/
@@ -216,4 +277,4 @@ The repository (generated from `git ls-files`):
 ```
 
 ## Next
-Week 39: Kubernetes with kind and Helm, deploying the service and the broker to a local cluster.
+Phase 6 starts with week 41. Its topic is not chosen yet; it will be planned before that week's task.
