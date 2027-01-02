@@ -110,7 +110,7 @@ printf '%s' "$hotspots_json" | json 'from collections import Counter; print("Sec
 if [ "$verify_exit" -ne 0 ]; then
     exit 1
 fi
-if [ "$analysis_exit" -ne 0 ] && [ "$gate" = "ERROR" ]; then
+if [ "$gate" = "ERROR" ]; then
     exit 3
 fi
 if [ "$analysis_exit" -ne 0 ]; then

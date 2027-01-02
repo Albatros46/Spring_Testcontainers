@@ -101,6 +101,6 @@ Write-Output "Security hotspots to review: $($hotspots.paging.total)"
 $hotspots.hotspots | Group-Object { $_.ruleKey } | ForEach-Object { Write-Output ("  {0}: {1}" -f $_.Name, $_.Count) }
 
 if ($verifyExit -ne 0) { exit 1 }
-if ($analysisExit -ne 0 -and $gate.projectStatus.status -eq 'ERROR') { exit 3 }
+if ($gate.projectStatus.status -eq 'ERROR') { exit 3 }
 if ($analysisExit -ne 0) { exit 4 }
 exit 0
