@@ -168,6 +168,8 @@ In CI the job `quality` starts SonarQube and PostgreSQL as service containers, s
 
 Trade-offs: coverage is not test quality, because a line can be covered without any assertion. The CI SonarQube is ephemeral, so no history is kept between runs. Community Build has no branch analysis.
 
+Licences, read from the artefacts themselves: JaCoCo is EPL-2.0 (its build POM and the SPDX header of the plugin); `sonar-maven-plugin` is LGPL-3.0 (`licenses/LICENSE.txt` in the jar); the SonarQube Community Build image is LGPLv3, but its bundled analyzers are under SSALv1 (`/opt/sonarqube/COPYING` in the image). The project runs the unmodified image and plugin.
+
 ## Phase 5 at a glance (weeks 29-40)
 
 Each week of the 52-week QA roadmap has a release in one of two repositories:

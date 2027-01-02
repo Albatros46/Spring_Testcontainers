@@ -1,8 +1,19 @@
 # Full verify (tests + JaCoCo check), SonarQube analysis, then the gate status and measures from the API.
 # Needs sonar-up.ps1 to have run once (sonar/.env with SONAR_TOKEN). The token is never printed.
-# Exit codes: 0 verify and gate OK, 1 verify failed, 2 SonarQube not reachable or no token, 3 gate ERROR, 4 analysis failed.
+# Exit codes: 0 verify and gate OK, 1 verify failed, 2 SonarQube not reachable, no token or API read failed, 3 gate ERROR, 4 analysis failed, 64 wrong usage.
 # -ReportOnly: skip verify and analysis, only read the gate, measures and hotspots of the last analysis.
-param([switch]$ReportOnly)
+param(
+    [switch]$ReportOnly,
+    [Parameter(ValueFromRemainingArguments = $true)] [string[]]$Rest
+)
+if ($Rest) {
+    if ($Rest.Count -eq 1 -and $Rest[0] -ceq '--report-only') {
+        $ReportOnly = $true
+    } else {
+        Write-Output 'Usage: scripts\quality.ps1 [-ReportOnly]'
+        exit 64
+    }
+}
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -44,6 +55,18 @@ Set-Location $root
 
 $verifyExit = 0
 $analysisExit = 0
+
+function Invoke-Api([string]$Uri, [string]$What) {
+    try {
+        return Invoke-RestMethod -Uri $Uri -Headers @{ Authorization = $auth } -TimeoutSec 60
+    } catch {
+        Write-Output "SonarQube API call failed or returned unexpected JSON: $What"
+        if ($script:verifyExit -ne 0) { exit 1 }
+        if ($script:analysisExit -ne 0) { exit 4 }
+        exit 2
+    }
+}
+
 if (-not $ReportOnly) {
     # Maven writes warnings to stderr; with 'Stop' PowerShell would end the script on them, so only the exit code counts here.
     $savedPreference = $ErrorActionPreference
@@ -60,20 +83,20 @@ if (-not $ReportOnly) {
     $ErrorActionPreference = $savedPreference
 }
 
-$gate = Invoke-RestMethod -Uri "$base/api/qualitygates/project_status?projectKey=$projectKey" -Headers @{ Authorization = $auth }
+$gate = Invoke-Api "$base/api/qualitygates/project_status?projectKey=$projectKey" 'quality gate'
 Write-Output "Quality gate: $($gate.projectStatus.status)"
 foreach ($c in $gate.projectStatus.conditions) {
     Write-Output ("  {0,-28} {1,-6} actual={2} threshold={3}" -f $c.metricKey, $c.status, $c.actualValue, $c.errorThreshold)
 }
 
 $metrics = 'coverage,branch_coverage,line_coverage,duplicated_lines_density,bugs,vulnerabilities,code_smells,security_hotspots,reliability_rating,security_rating,sqale_rating'
-$measures = Invoke-RestMethod -Uri "$base/api/measures/component?component=$projectKey&metricKeys=$metrics" -Headers @{ Authorization = $auth }
+$measures = Invoke-Api "$base/api/measures/component?component=$projectKey&metricKeys=$metrics" 'measures'
 Write-Output 'Measures:'
 foreach ($m in $measures.component.measures) {
     Write-Output ("  {0,-28} {1}" -f $m.metric, $m.value)
 }
 
-$hotspots = Invoke-RestMethod -Uri "$base/api/hotspots/search?project=$projectKey&status=TO_REVIEW&ps=500" -Headers @{ Authorization = $auth }
+$hotspots = Invoke-Api "$base/api/hotspots/search?project=$projectKey&status=TO_REVIEW&ps=500" 'hotspots'
 Write-Output "Security hotspots to review: $($hotspots.paging.total)"
 $hotspots.hotspots | Group-Object { $_.ruleKey } | ForEach-Object { Write-Output ("  {0}: {1}" -f $_.Name, $_.Count) }
 
