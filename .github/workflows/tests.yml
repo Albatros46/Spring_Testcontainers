@@ -13,6 +13,10 @@ on:
         description: "Contract test: consumer expects shelfMark, provider does not return it (verification and can-i-deploy must fail)"
         type: boolean
         default: false
+      quality_break:
+        description: "Quality job: skip the API test BooksApiTest so JaCoCo coverage falls below the minimum and the SonarQube gate turns red"
+        type: boolean
+        default: false
   schedule:
     - cron: '41 2 * * 1'
 permissions:
@@ -134,6 +138,156 @@ jobs:
           name: pacts
           path: consumer/target/pacts/
           if-no-files-found: error
+
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      sonar-db:
+        image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_USER: sonar
+          POSTGRES_PASSWORD: local-only-not-a-secret
+          POSTGRES_DB: sonar
+        options: >-
+          --health-cmd "pg_isready -U sonar -d sonar"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      sonarqube:
+        image: sonarqube@sha256:823d10b1fb7b1524c9abd339f13caefbe52a5d1e26f5b3d436099b0aa7e941dc
+        ports:
+          - "9000:9000"
+        env:
+          SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
+          SONAR_JDBC_USERNAME: sonar
+          SONAR_JDBC_PASSWORD: local-only-not-a-secret
+          SONAR_SEARCH_JAVAADDITIONALOPTS: -Dnode.store.allow_mmap=false
+        options: >-
+          --health-cmd "curl -fsS http://127.0.0.1:9000/api/system/status | grep -q '\"status\":\"UP\"'"
+          --health-interval 10s --health-timeout 10s --health-retries 60 --health-start-period 60s
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Wait for SonarQube
+        run: |
+          deadline=$((SECONDS + 300))
+          until curl -fsS http://127.0.0.1:9000/api/system/status 2>/dev/null | grep -q '"status":"UP"'; do
+            if [ "$SECONDS" -ge "$deadline" ]; then echo "SonarQube did not reach status UP within 300 seconds."; exit 1; fi
+            sleep 5
+          done
+          echo "SonarQube is UP."
+      - name: First-start setup
+        id: setup
+        env:
+          SONAR_HOST_URL: http://127.0.0.1:9000
+        run: |
+          set -euo pipefail
+          new_pw="$(openssl rand -base64 24 | tr -d '/+=')_Aa1"
+          echo "::add-mask::$new_pw"
+          curl -fsS -u admin:admin -X POST "$SONAR_HOST_URL/api/users/change_password" --data-urlencode login=admin --data-urlencode "password=$new_pw" --data-urlencode previousPassword=admin -o /dev/null
+          echo "Admin password changed."
+          token_json="$(curl -fsS -u "admin:$new_pw" -X POST "$SONAR_HOST_URL/api/user_tokens/generate" --data-urlencode name=ci-analysis)"
+          token="$(printf '%s' "$token_json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["token"])')"
+          echo "::add-mask::$token"
+          echo "SONAR_TOKEN=$token" >> "$GITHUB_ENV"
+          echo "Analysis token created."
+          api=(-fsS -u "admin:$new_pw")
+          curl "${api[@]}" -X POST "$SONAR_HOST_URL/api/qualitygates/create" --data-urlencode name=portfolio-gate -o /dev/null
+          for condition in "coverage LT 90" "duplicated_lines_density GT 3" "reliability_rating GT 1" "security_rating GT 1" "sqale_rating GT 1"; do
+            read -r metric op threshold <<< "$condition"
+            curl "${api[@]}" -X POST "$SONAR_HOST_URL/api/qualitygates/create_condition" --data-urlencode gateName=portfolio-gate --data-urlencode "metric=$metric" --data-urlencode "op=$op" --data-urlencode "error=$threshold" -o /dev/null
+          done
+          gate_json="$(curl "${api[@]}" "$SONAR_HOST_URL/api/qualitygates/show?name=portfolio-gate")"
+          new_ids="$(printf '%s' "$gate_json" | python3 -c 'import json,sys; [print(c["id"]) for c in json.load(sys.stdin).get("conditions", []) if c.get("metric", "").startswith("new_")]')"
+          while read -r id; do
+            [ -n "$id" ] || continue
+            curl "${api[@]}" -X POST "$SONAR_HOST_URL/api/qualitygates/delete_condition" --data-urlencode "id=$id" -o /dev/null
+          done <<< "$new_ids"
+          curl "${api[@]}" -X POST "$SONAR_HOST_URL/api/qualitygates/set_as_default" --data-urlencode name=portfolio-gate -o /dev/null
+          echo "Quality gate portfolio-gate is the default."
+      - name: Verify with JaCoCo check
+        id: verify
+        continue-on-error: true
+        env:
+          QUALITY_BREAK: ${{ inputs.quality_break }}
+        run: |
+          extra=()
+          if [ "$QUALITY_BREAK" = "true" ]; then extra=("-Dtest=!BooksApiTest" "-Dsurefire.failIfNoSpecifiedTests=false"); fi
+          ./mvnw -B clean verify "${extra[@]}"
+      - name: SonarQube analysis and quality gate
+        id: analysis
+        if: always() && steps.setup.outcome == 'success'
+        continue-on-error: true
+        env:
+          SONAR_HOST_URL: http://127.0.0.1:9000
+        run: ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
+      - name: Job summary
+        if: always()
+        env:
+          SONAR_HOST_URL: http://127.0.0.1:9000
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          ANALYSIS_OUTCOME: ${{ steps.analysis.outcome }}
+        run: |
+          project="io.github.albatros46:spring-testcontainers"
+          gate_file="$RUNNER_TEMP/sonar-gate.json"
+          measures_file="$RUNNER_TEMP/sonar-measures.json"
+          curl -fsS -u "$SONAR_TOKEN:" "$SONAR_HOST_URL/api/qualitygates/project_status?projectKey=$project" -o "$gate_file" || rm -f "$gate_file"
+          curl -fsS -u "$SONAR_TOKEN:" "$SONAR_HOST_URL/api/measures/component?component=$project&metricKeys=coverage,branch_coverage,line_coverage,duplicated_lines_density,bugs,vulnerabilities,code_smells,security_hotspots,reliability_rating,security_rating,sqale_rating" -o "$measures_file" || rm -f "$measures_file"
+          {
+            echo "## SonarQube quality gate"
+            echo ""
+            if [ -f "$gate_file" ] && [ -f "$measures_file" ]; then
+              python3 - "$gate_file" "$measures_file" <<'PY' || echo "SonarQube API not readable"
+          import json, sys
+          gate_doc = json.load(open(sys.argv[1]))
+          measures_doc = json.load(open(sys.argv[2]))
+          status = gate_doc.get("projectStatus", {})
+          print(f"Gate status: **{status.get('status', 'UNKNOWN')}**")
+          print("")
+          print("| Condition metric | Status | Actual | Threshold |")
+          print("| --- | --- | --- | --- |")
+          for c in status.get("conditions", []):
+              print(f"| {c.get('metricKey', '-')} | {c.get('status', '-')} | {c.get('actualValue', '-')} | {c.get('comparator', '')} {c.get('errorThreshold', '')} |")
+          print("")
+          print("| Metric | Value |")
+          print("| --- | --- |")
+          for m in measures_doc.get("component", {}).get("measures", []):
+              print(f"| {m.get('metric', '-')} | {m.get('value', '-')} |")
+          PY
+            else
+              echo "SonarQube API not readable"
+            fi
+            echo ""
+            echo "JaCoCo: verify step outcome $VERIFY_OUTCOME, analysis outcome $ANALYSIS_OUTCOME"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail when verify or analysis failed
+        if: always()
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          ANALYSIS_OUTCOME: ${{ steps.analysis.outcome }}
+        run: |
+          status=0
+          if [ "$VERIFY_OUTCOME" != "success" ]; then
+            echo "Build stopped: verify failed or did not run (tests or JaCoCo check)"
+            status=1
+          fi
+          if [ "$ANALYSIS_OUTCOME" != "success" ]; then
+            echo "SonarQube quality gate or analysis failed or did not run"
+            status=1
+          fi
+          exit $status
+      - name: Upload JaCoCo report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jacoco-report
+          path: target/site/jacoco/
+          if-no-files-found: warn
 
   jenkins-lint:
     runs-on: ubuntu-latest
