@@ -31,3 +31,6 @@ Thumbs.db
 # Jenkins local secrets (never commit)
 jenkins/.env
 jenkins/secrets/
+
+# SonarQube local secrets: admin password and analysis token (never commit)
+sonar/.env
