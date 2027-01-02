@@ -34,3 +34,6 @@ jenkins/secrets/
 
 # SonarQube local secrets: admin password and analysis token (never commit)
 sonar/.env
+
+# SonarQube scanner cache (created by the Maven scanner run)
+.sonar/

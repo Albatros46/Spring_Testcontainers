@@ -25,6 +25,11 @@
         <!-- Bundle minimums: measured 93.62 % line (without the excluded main class) and 80.00 % branch (H40 step 1), rounded down to the next 5 %. -->
         <jacoco.line.minimum>0.90</jacoco.line.minimum>
         <jacoco.branch.minimum>0.80</jacoco.branch.minimum>
+        <!-- SonarQube analysis (H40 step 3). Host and token come only from SONAR_HOST_URL and SONAR_TOKEN. -->
+        <sonar.projectKey>io.github.albatros46:spring-testcontainers</sonar.projectKey>
+        <sonar.projectName>spring-testcontainers</sonar.projectName>
+        <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+        <sonar.qualitygate.wait>true</sonar.qualitygate.wait>
     </properties>
     <dependencies>
         <dependency>
